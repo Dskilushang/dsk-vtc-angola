@@ -1,1 +1,4 @@
-// Configuration de l'interface en ligne de commande NestJS
+{
+  "collection": "@nestjs/schematics",
+  "sourceRoot": "src"
+}
