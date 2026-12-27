@@ -1,1 +1,30 @@
-# Définition des services de développement Docker Compose
+version: "3.9"
+
+services:
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: vtc_angola_postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-vtc_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-ChangeMe_StrongPassword_2025!}
+      POSTGRES_DB: ${DB_NAME:-vtc_angola_prod}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/01_init_schema.sql:/docker-entrypoint-initdb.d/01_init_schema.sql:ro
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: vtc_angola_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-ChangeMe_Redis_2025!}
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+
+volumes:
+  pgdata:
+  redisdata:
