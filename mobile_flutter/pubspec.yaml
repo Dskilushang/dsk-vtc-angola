@@ -1,1 +1,20 @@
-# Manifeste et configuration du projet Flutter
+name: angola_mobility_whitelabel
+description: Application mobile Marque Blanche VTC & Multi-Modal Angola
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.1
+  socket_io_client: ^2.0.3+1
+  http: ^1.2.1
+  shared_preferences: ^2.2.3
+  sqflite: ^2.3.3
+
+flutter:
+  uses-material-design: true
