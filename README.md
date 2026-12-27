@@ -1,2 +1,1 @@
-# dsk-vtc-angola
-Projet DSK-VTC-ANGOLA
+<!-- Présentation et point d'entrée documentaire du projet -->
