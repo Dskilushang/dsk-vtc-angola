@@ -1,0 +1,1 @@
+-- Point d'entrée de l'initialisation du schéma de base de données

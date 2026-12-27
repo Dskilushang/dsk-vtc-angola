@@ -1,0 +1,1 @@
+// Déclaration du module racine de l'application backend
