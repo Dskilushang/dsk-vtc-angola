@@ -233,7 +233,7 @@ SELECT id, 'VAN_7L', 'Carrinha Familiar (7 Lugares)', FALSE, 2200, 750, 80, 4500
 UNION ALL
 SELECT id, 'INTERPROVINCIAL', 'Viagem Interprovincial', TRUE, 5000, 320, 0, 25000, 25000 FROM demo_tenant;
 
--- Portefeuille du Proprio de démonstration (la commission du Proprio y est créditée).
+-- Portefeuille technique de démonstration de l'opérateur (aucun prélèvement automatique sur les courses).
 INSERT INTO wallet_accounts (tenant_id, owner_type)
 SELECT id, 'TENANT' FROM tenants WHERE slug = 'luanda-move';
 
