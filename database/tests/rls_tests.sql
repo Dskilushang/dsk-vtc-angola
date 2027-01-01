@@ -62,7 +62,7 @@ BEGIN
   ok := false;
   BEGIN
     UPDATE wallet_ledger SET amount_aoa = 2 WHERE tenant_id = tenant_a;
-  EXCEPTION WHEN raise_exception THEN
+  EXCEPTION WHEN insufficient_privilege OR raise_exception THEN
     ok := true;
   END;
   IF NOT ok THEN RAISE EXCEPTION 'FAIL T5 : journal comptable modifiable'; END IF;

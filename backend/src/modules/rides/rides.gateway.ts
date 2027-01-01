@@ -104,6 +104,7 @@ export class RidesGateway implements OnGatewayInit {
   private async assertDriverEligible(
     identity: SocketIdentity,
     categoryCode: string,
+    requireOnline = true,
   ): Promise<void> {
     const eligible = await withTenant(this.db, identity.tenantId, async (clientDb) => {
       const result = await clientDb.query(
@@ -114,10 +115,10 @@ export class RidesGateway implements OnGatewayInit {
           WHERE dp.user_id = $1
             AND dp.tenant_id = $2
             AND dp.kyc_status = 'APPROVED'
-            AND dp.is_online = TRUE
+            AND ($4::boolean = FALSE OR dp.is_online = TRUE)
             AND vc.code = $3
           LIMIT 1`,
-        [identity.userId, identity.tenantId, categoryCode],
+        [identity.userId, identity.tenantId, categoryCode, requireOnline],
       );
       return result.rowCount === 1;
     });
@@ -130,7 +131,17 @@ export class RidesGateway implements OnGatewayInit {
     @MessageBody() payload: { categoryCode: string },
   ) {
     const identity = this.requireDriver(client);
-    await this.assertDriverEligible(identity, payload.categoryCode);
+    if (!payload || typeof payload.categoryCode !== 'string') {
+      throw new Error('Catégorie de véhicule invalide.');
+    }
+    await this.assertDriverEligible(identity, payload.categoryCode, false);
+    await withTenant(this.db, identity.tenantId, (clientDb) =>
+      clientDb.query(
+        `UPDATE driver_profiles SET is_online = TRUE
+          WHERE user_id = $1 AND tenant_id = $2 AND kyc_status = 'APPROVED'`,
+        [identity.userId, identity.tenantId],
+      ),
+    );
     await client.join(`tenant:${identity.tenantId}:driver:${identity.userId}`);
     return { status: 'ONLINE' };
   }
@@ -139,7 +150,7 @@ export class RidesGateway implements OnGatewayInit {
   async handleDriverLocation(
     @ConnectedSocket() client: Socket,
     @MessageBody()
-    payload: { categoryCode: string; lat: number; lng: number },
+    payload: { categoryCode: string; lat: number; lng: number; activeRideId?: string },
   ) {
     const identity = this.requireDriver(client);
     if (
@@ -162,6 +173,26 @@ export class RidesGateway implements OnGatewayInit {
       payload.lat,
       payload.lng,
     );
+    if (payload.activeRideId) {
+      const ownsRide = await withTenant(this.db, identity.tenantId, async (clientDb) => {
+        const result = await clientDb.query(
+          `SELECT 1 FROM rides
+            WHERE id = $1 AND tenant_id = $2 AND driver_id = $3
+              AND status = 'IN_PROGRESS'
+            LIMIT 1`,
+          [payload.activeRideId, identity.tenantId, identity.userId],
+        );
+        return result.rowCount === 1;
+      });
+      if (ownsRide) {
+        this.server.to(`ride:${payload.activeRideId}`).emit('ride:driver_moved', {
+          driverId: identity.userId,
+          lat: payload.lat,
+          lng: payload.lng,
+          ts: Date.now(),
+        });
+      }
+    }
     return { status: 'LOCATION_UPDATED' };
   }
 
