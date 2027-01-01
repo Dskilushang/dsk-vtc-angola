@@ -39,6 +39,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install PostgreSQL client
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
       - name: Initialize PostgreSQL schema
         working-directory: .
         env:
