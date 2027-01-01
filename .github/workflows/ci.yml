@@ -9,6 +9,20 @@ on:
 jobs:
   backend-check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vtc_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d vtc_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: ./backend
@@ -23,10 +37,22 @@ jobs:
           node-version: "20"
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Initialize PostgreSQL schema
+        working-directory: .
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d vtc_test -v ON_ERROR_STOP=1 -f database/01_init_schema.sql
+
+      - name: Run PostgreSQL RLS and ledger integration tests
+        working-directory: .
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d vtc_test -v ON_ERROR_STOP=1 -f database/tests/rls_tests.sql
 
       - name: TypeScript Build Verification
         run: npm run build
 
-      - name: Tests unitaires (tarifs, OTP, portefeuille)
+      - name: Unit tests
         run: npm test

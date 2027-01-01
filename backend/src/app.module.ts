@@ -2,7 +2,6 @@ import { Module, Controller, Get } from '@nestjs/common';
 import { CoreModule } from './common/core.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { PricingModule } from './modules/pricing/pricing.module';
-import { WalletModule } from './modules/wallet/wallet.module';
 import { DispatchService } from './modules/dispatch/dispatch.service';
 import { RidesGateway } from './modules/rides/rides.gateway';
 
@@ -32,7 +31,7 @@ export class PublicConfigController {
 }
 
 @Module({
-  imports: [CoreModule, AuthModule, PricingModule, WalletModule],
+  imports: [CoreModule, AuthModule, PricingModule],
   controllers: [PublicConfigController],
   providers: [DispatchService, RidesGateway],
 })

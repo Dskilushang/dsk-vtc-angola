@@ -10,8 +10,6 @@ CREATE TABLE tenants (
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'TRIAL', 'PLATFORM')),
     currency VARCHAR(5) NOT NULL DEFAULT 'AOA',
     default_locale VARCHAR(10) NOT NULL DEFAULT 'pt-AO',
-    platform_fee_percent NUMERIC(5,2) NOT NULL DEFAULT 5.00,
-    tenant_fee_percent NUMERIC(5,2) NOT NULL DEFAULT 10.00,
     branding_json JSONB NOT NULL DEFAULT '{}'::jsonb,
     features_json JSONB NOT NULL DEFAULT '{"priceNegotiation": true, "femaleDriverFilter": true, "interprovincial": true}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -122,11 +120,11 @@ CREATE TABLE ride_bids (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 8. PORTEFEUILLES & JOURNAL COMPTABLE (COMMISSIONS CASH)
+-- 8. PORTEFEUILLES & JOURNAL COMPTABLE (SANS COMMISSION SUR LES COURSES)
 CREATE TABLE wallet_accounts (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    owner_type VARCHAR(20) NOT NULL CHECK (owner_type IN ('DRIVER', 'PASSENGER', 'TENANT', 'PLATFORM')),
+    owner_type VARCHAR(20) NOT NULL CHECK (owner_type IN ('DRIVER', 'PASSENGER', 'TENANT')),
     owner_user_id UUID REFERENCES users(id),
     balance_aoa NUMERIC(14,2) NOT NULL DEFAULT 0.00,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -137,7 +135,7 @@ CREATE TABLE wallet_ledger (
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     wallet_id UUID NOT NULL REFERENCES wallet_accounts(id),
     ride_id UUID REFERENCES rides(id),
-    entry_type VARCHAR(30) NOT NULL CHECK (entry_type IN ('TOPUP_MULTICAIXA', 'DRIVER_COMMISSION_DEBIT', 'PLATFORM_COMMISSION', 'TENANT_COMMISSION', 'RIDE_PAYOUT', 'ADJUSTMENT')),
+    entry_type VARCHAR(30) NOT NULL CHECK (entry_type IN ('TOPUP_MULTICAIXA', 'RIDE_PAYOUT', 'ADJUSTMENT')),
     amount_aoa NUMERIC(14,2) NOT NULL,
     balance_after_aoa NUMERIC(14,2) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -164,7 +162,7 @@ CREATE TABLE refresh_tokens (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- IDEMPOTENCE DU RÈGLEMENT : une seule commission par course et par type
+-- IDEMPOTENCE DU JOURNAL : une seule écriture par course et par type
 CREATE UNIQUE INDEX uq_ledger_ride_entry ON wallet_ledger (ride_id, entry_type) WHERE ride_id IS NOT NULL;
 
 -- JOURNAL IMMUABLE : toute modification ou suppression est refusée (CCT Module 8)
@@ -218,77 +216,10 @@ ALTER TABLE pricing_zones FORCE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs FORCE ROW LEVEL SECURITY;
 ALTER TABLE refresh_tokens FORCE ROW LEVEL SECURITY;
 
--- PORTEFEUILLE DE LA PLATEFORME
--- Le solde de l'Éditeur n'est modifiable QUE par la fonction credit_platform_commission.
--- vtc_settlement : propriétaire de la fonction, contourne le RLS, aucune connexion possible.
--- vtc_app        : rôle utilisé par l'API, sans BYPASSRLS, sans superutilisateur.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vtc_settlement') THEN
-        CREATE ROLE vtc_settlement NOLOGIN BYPASSRLS;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vtc_app') THEN
-        CREATE ROLE vtc_app NOLOGIN;
-    END IF;
-END
-$$;
-
-GRANT SELECT ON rides TO vtc_settlement;
-GRANT SELECT, UPDATE ON wallet_accounts TO vtc_settlement;
-GRANT SELECT, INSERT ON wallet_ledger TO vtc_settlement;
-
-CREATE OR REPLACE FUNCTION credit_platform_commission(p_tenant_id UUID, p_ride_id UUID, p_amount_aoa NUMERIC)
-RETURNS NUMERIC
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-DECLARE
-    v_ride_tenant UUID;
-    v_wallet_id UUID;
-    v_wallet_tenant UUID;
-    v_count INT;
-    v_balance NUMERIC;
-BEGIN
-    IF p_amount_aoa IS NULL OR p_amount_aoa < 0 THEN
-        RAISE EXCEPTION 'Montant de commission invalide';
-    END IF;
-
-    -- La course doit appartenir au Proprio qui demande le règlement.
-    SELECT tenant_id INTO v_ride_tenant FROM rides WHERE id = p_ride_id;
-    IF v_ride_tenant IS DISTINCT FROM p_tenant_id THEN
-        RAISE EXCEPTION 'Course hors du périmètre du Proprio';
-    END IF;
-
-    SELECT COUNT(*) INTO v_count FROM wallet_accounts WHERE owner_type = 'PLATFORM';
-    IF v_count <> 1 THEN
-        RAISE EXCEPTION 'Portefeuille plateforme absent ou en double';
-    END IF;
-
-    SELECT id, tenant_id INTO v_wallet_id, v_wallet_tenant
-      FROM wallet_accounts WHERE owner_type = 'PLATFORM';
-    PERFORM 1 FROM wallet_accounts WHERE id = v_wallet_id FOR UPDATE;
-
-    UPDATE wallet_accounts
-       SET balance_aoa = balance_aoa + p_amount_aoa, updated_at = NOW()
-     WHERE id = v_wallet_id
-    RETURNING balance_aoa INTO v_balance;
-
-    INSERT INTO wallet_ledger (tenant_id, wallet_id, ride_id, entry_type, amount_aoa, balance_after_aoa)
-    VALUES (v_wallet_tenant, v_wallet_id, p_ride_id, 'PLATFORM_COMMISSION', p_amount_aoa, v_balance);
-
-    RETURN v_balance;
-END;
-$$;
-
-ALTER FUNCTION credit_platform_commission(UUID, UUID, NUMERIC) OWNER TO vtc_settlement;
-REVOKE ALL ON FUNCTION credit_platform_commission(UUID, UUID, NUMERIC) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION credit_platform_commission(UUID, UUID, NUMERIC) TO vtc_app;
-
 -- DONNÉES DE DÉPART LUANDA
 WITH demo_tenant AS (
-    INSERT INTO tenants (slug, name, platform_fee_percent, tenant_fee_percent, branding_json)
-    VALUES ('luanda-move', 'Luanda Move Demo', 5.00, 10.00, '{"primaryColor": "#E11D48", "city": "Luanda"}'::jsonb)
+    INSERT INTO tenants (slug, name, branding_json)
+    VALUES ('luanda-move', 'Luanda Move Demo', '{"primaryColor": "#E11D48", "city": "Luanda"}'::jsonb)
     RETURNING id
 )
 INSERT INTO vehicle_categories (tenant_id, code, name_pt, is_interprovincial, base_fare_aoa, per_km_aoa, per_min_aoa, min_fare_aoa, search_radius_meters)
@@ -305,14 +236,6 @@ SELECT id, 'INTERPROVINCIAL', 'Viagem Interprovincial', TRUE, 5000, 320, 0, 2500
 -- Portefeuille du Proprio de démonstration (la commission du Proprio y est créditée).
 INSERT INTO wallet_accounts (tenant_id, owner_type)
 SELECT id, 'TENANT' FROM tenants WHERE slug = 'luanda-move';
-
--- Tenant technique « plateforme » : porte le portefeuille de l'Éditeur.
--- Statut PLATFORM : aucune connexion d'utilisateur n'y est acceptée.
-INSERT INTO tenants (slug, name, status, platform_fee_percent, tenant_fee_percent)
-VALUES ('platform', 'Éditeur — Plateforme', 'PLATFORM', 0, 0);
-
-INSERT INTO wallet_accounts (tenant_id, owner_type)
-SELECT id, 'PLATFORM' FROM tenants WHERE slug = 'platform';
 
 -- Droits de l'API : pas de suppression ni de modification du journal (le trigger le garantit aussi).
 GRANT USAGE ON SCHEMA public TO vtc_app;
