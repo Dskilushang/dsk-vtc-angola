@@ -237,6 +237,15 @@ SELECT id, 'INTERPROVINCIAL', 'Viagem Interprovincial', TRUE, 5000, 320, 0, 2500
 INSERT INTO wallet_accounts (tenant_id, owner_type)
 SELECT id, 'TENANT' FROM tenants WHERE slug = 'luanda-move';
 
+-- Rôle applicatif dédié : non-superutilisateur et sans contournement du RLS.
+DO $
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vtc_app') THEN
+        CREATE ROLE vtc_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+    END IF;
+END
+$;
+
 -- Droits de l'API : pas de suppression ni de modification du journal (le trigger le garantit aussi).
 GRANT USAGE ON SCHEMA public TO vtc_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO vtc_app;
